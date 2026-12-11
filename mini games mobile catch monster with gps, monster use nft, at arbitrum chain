@@ -1,0 +1,111 @@
+
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/token/ERC721/ERC721.sol";
+import "@openzeppelin/contracts/access/Ownable.sol";
+
+contract GPSMonsterGame is ERC721, Ownable {
+
+    uint256 public nextMonsterId;
+    uint256 public catchFee = 0.001 ether;
+
+    struct Monster {
+        string name;
+        uint256 level;
+        uint256 exp;
+        uint256 rarity;
+        uint256 latitude;
+        uint256 longitude;
+    }
+
+    mapping(uint256 => Monster) public monsters;
+    mapping(address => uint256) public totalCaught;
+
+    event MonsterCaught(
+        address indexed player,
+        uint256 indexed tokenId,
+        string name,
+        uint256 rarity
+    );
+
+    constructor()
+        ERC721("GPS Monster", "GPMON")
+        Ownable(msg.sender)
+    {}
+
+    function catchMonster(
+        string memory monsterName,
+        uint256 latitude,
+        uint256 longitude
+    ) external payable {
+
+        require(msg.value >= catchFee, "Insufficient fee");
+
+        uint256 random = uint256(
+            keccak256(
+                abi.encodePacked(
+                    block.timestamp,
+                    block.prevrandao,
+                    msg.sender,
+                    nextMonsterId
+                )
+            )
+        );
+
+        uint256 rarity = (random % 100) + 1;
+
+        uint256 monsterRarity;
+
+        if (rarity <= 5) {
+            monsterRarity = 4; // Legendary
+        } else if (rarity <= 20) {
+            monsterRarity = 3; // Epic
+        } else if (rarity <= 45) {
+            monsterRarity = 2; // Rare
+        } else {
+            monsterRarity = 1; // Common
+        }
+
+        uint256 tokenId = ++nextMonsterId;
+
+        monsters[tokenId] = Monster({
+            name: monsterName,
+            level: 1,
+            exp: 0,
+            rarity: monsterRarity,
+            latitude: latitude,
+            longitude: longitude
+        });
+
+        totalCaught[msg.sender]++;
+
+        _safeMint(msg.sender, tokenId);
+
+        emit MonsterCaught(
+            msg.sender,
+            tokenId,
+            monsterName,
+            monsterRarity
+        );
+    }
+
+    function trainMonster(uint256 tokenId) external {
+        require(ownerOf(tokenId) == msg.sender, "Not your monster");
+
+        monsters[tokenId].exp += 10;
+
+        if (monsters[tokenId].exp >= 100) {
+            monsters[tokenId].level++;
+            monsters[tokenId].exp = 0;
+        }
+    }
+
+    function withdraw() external onlyOwner {
+        payable(owner()).transfer(address(this).balance);
+    }
+
+    function setCatchFee(uint256 newFee) external onlyOwner {
+        catchFee = newFee;
+    }
+}
